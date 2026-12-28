@@ -137,6 +137,54 @@ function render() {
     items.append(b);
   }
 }
+// One-screen form for Telugu names, spice and allergens.
+function drawLabels() {
+  const pick = $("labelCategory"),
+    keep = pick.value || cat.value;
+  pick.replaceChildren(...cats().map((c) => new Option(c, c)));
+  if (cats().includes(keep)) pick.value = keep;
+  const count = () => {
+    const n = (k) => rows.filter((d) => d[k]).length;
+    $("labelProgress").textContent =
+      `Filled in: Telugu ${n("te")}, spice ${n("spice")}, allergens ${n("allergens")} of ${rows.length} dishes`;
+  };
+  count();
+  $("labelList").replaceChildren(
+    ...rows
+      .filter((d) => d.category === pick.value)
+      .map((d) => {
+        const line = el("div", ""),
+          te = el("input", ""),
+          spice = $("spice").cloneNode(true),
+          allergens = el("input", "");
+        spice.removeAttribute("id");
+        te.lang = "te";
+        te.placeholder = "Telugu name";
+        allergens.placeholder = "Allergens, e.g. Milk, Nuts";
+        for (const [key, input] of Object.entries({ te, spice, allergens })) {
+          const value = d[key] || "";
+          if (key === "spice" && value && ![...spice.options].some((o) => o.value === value))
+            spice.add(new Option(value, value));
+          input.value = value;
+          input.setAttribute(
+            "aria-label",
+            { te: "Telugu name", spice: "Spice level", allergens: "Allergens" }[key] + " for " + d.name,
+          );
+          input.onchange = () => {
+            const dish = rows.find((x) => x.id === d.id);
+            if (!dish) return;
+            dish[key] = input.value.trim();
+            changed(cat.value);
+            count();
+          };
+        }
+        line.append(el("b", d.name + (d.sub ? " · " + d.sub : "")), te, spice, allergens);
+        return line;
+      }),
+  );
+}
+$("labels").ontoggle = () => $("labels").open && drawLabels();
+$("labelCategory").onchange = drawLabels;
 cat.onchange = () => {
   find.value = "";
   render();
@@ -209,6 +257,8 @@ function edit(d) {
   editing = d;
   $("edit").reset();
   $("err").textContent = "";
+  if (d.spice && ![...$("spice").options].some((o) => o.value === d.spice))
+    $("spice").add(new Option(d.spice, d.spice));
   for (const k of fields) $(k).value = d[k] ?? "";
   $("cat").value = d.category;
   const group = rows.filter((x) => x.category === d.category);

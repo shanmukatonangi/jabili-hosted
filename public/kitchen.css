@@ -321,3 +321,20 @@ article { background: white; border-color: #dbe3d5; border-radius: 12px; box-sha
     width: 100%;
   }
 }
+
+/* Orders first: tickets sit directly under the filters */
+main { padding-top: 20px; }
+h1 { font-size: 32px; margin: 4px 0 12px; }
+#seats { padding: 10px 0; }
+#seats button { flex: 0 0 auto; }
+#board { padding-block: 18px 34px; }
+#soundPrompt { display: block; width: 100%; margin: 0 0 12px; background: #f1d7a3; border-color: #d0ad68; color: #3a3a21; }
+
+/* Table requests */
+#calls { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 10px; }
+#calls:not(:empty) { margin-bottom: 12px; }
+.call { display: flex; align-items: center; gap: 14px; padding: 10px 10px 10px 16px; border: 1px solid #d0ad68; border-left: 6px solid #b68934; border-radius: 10px; background: #fff6e0; }
+.call strong { font: 22px Georgia; white-space: nowrap; }
+.call span { flex: 1; font-weight: 600; }
+.call time { color: #6b5a33; font-size: 14px; white-space: nowrap; }
+.call .go { background: #173f30; }

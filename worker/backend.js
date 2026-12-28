@@ -12,8 +12,21 @@ const hash = async (s) => hex(await crypto.subtle.digest('SHA-256', encoder.enco
 const random = (n = 32) => hex(crypto.getRandomValues(new Uint8Array(n)));
 const today = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
 const transitions = { New: ['Preparing', 'Declined'], Preparing: ['Ready', 'Declined'], Ready: ['Served'], Served: [], Declined: [] };
-const routes = new Set(['/healthz','/session','/login','/logout','/menu','/changes','/order','/track','/queue','/intake','/advance','/today','/links','/draft','/save','/publish','/upload','/ocr','/qr.svg','/qr.png','/tables.zip']);
+const routes = new Set(['/healthz','/session','/login','/logout','/menu','/changes','/order','/track','/call','/calls','/attend','/queue','/intake','/advance','/today','/links','/draft','/save','/publish','/upload','/ocr','/qr.svg','/qr.png','/tables.zip']);
 const initialized = new WeakMap();
+const popularity = new WeakMap();
+// Dishes guests really ordered: on at least 3 separate tickets in 30 days. Recounted every 10 minutes.
+async function popularDishes(db, rows) {
+  let known = popularity.get(db);
+  if (!known || known.at < Date.now() - 600000) {
+    try {
+      const list = (await db.prepare("SELECT json_extract(i.value,'$.name') AS name, json_extract(i.value,'$.category') AS category, COUNT(DISTINCT t.id) AS n FROM tickets t, json_each(t.items) i WHERE t.placed>? AND t.state<>'Declined' GROUP BY 1,2 HAVING n>=3 ORDER BY n DESC,1 LIMIT 8").bind(Date.now()-30*86400000).all()).results;
+      known = { at: Date.now(), list };
+    } catch (e) { console.error('Popular dishes unavailable', e?.message); known = { at: Date.now(), list: [] }; }
+    popularity.set(db, known);
+  }
+  return known.list.map(p => rows.find(d => d.name === p.name && d.category === p.category)?.id).filter(Boolean);
+}
 async function initialize(db, demo = false) {
   if (!initialized.has(db)) initialized.set(db, db.batch([
     db.prepare('INSERT OR IGNORE INTO menu(id,draft,live,rev) VALUES(1,?,?,1)').bind(JSON.stringify(seed),demo?JSON.stringify(seed):null),
@@ -62,7 +75,7 @@ export async function handleAPI(request, env) {
       while (true) { const {done,value} = await reader.read(); if (done) break; size += value.byteLength; if (size > limit) { await reader.cancel(); fail('File too large', 413); } chunks.push(value); }
       const bytes = new Uint8Array(size); let offset = 0; for (const chunk of chunks) { bytes.set(chunk,offset); offset += chunk.byteLength; } return bytes;
     };
-    const json = async () => { try { const value=JSON.parse(new TextDecoder().decode(await body(['/order','/track','/login'].includes(path) ? 48000 : 10000000))); if(!value||typeof value!=='object'||Array.isArray(value)) fail('Invalid request data'); return value; } catch(e) { if(e.status) throw e; fail('Invalid request data'); } };
+    const json = async () => { try { const value=JSON.parse(new TextDecoder().decode(await body(['/order','/track','/login','/call','/calls'].includes(path) ? 48000 : 10000000))); if(!value||typeof value!=='object'||Array.isArray(value)) fail('Invalid request data'); return value; } catch(e) { if(e.status) throw e; fail('Invalid request data'); } };
 
     if (!post && path === '/healthz') {
       // Verify migration-owned tables rather than reporting a database-only ping.
@@ -119,7 +132,7 @@ export async function handleAPI(request, env) {
       const menu = await getMenu(), preview = !menu.live || (manager && url.searchParams.has('preview'));
       const rows = preview ? JSON.parse(menu.draft) : await visible(menu);
       const references = Object.fromEntries(rows.filter(d => art[d.id]?.name === d.name && art[d.id]?.category === d.category && !d.image).map(d => [d.id,d.name]));
-      return send({ rows,references, version:await version(menu), preview, seat: preview ? undefined : await tableOf(url.searchParams.get('t')), open:!preview && isOpen(await getService()) });
+      return send({ rows,references, popular: preview ? [] : await popularDishes(db, rows), version:await version(menu), preview, seat: preview ? undefined : await tableOf(url.searchParams.get('t')), open:!preview && isOpen(await getService()) });
     }
     if (post && ['/order','/track'].includes(path)) {
       const b=await json(), seat=await tableOf(b.token);
@@ -152,6 +165,17 @@ export async function handleAPI(request, env) {
       if(ticket.stamp!==stamp) return send({error:'Order already sent. Check its status.'},409);
       return send(cleanTicket(ticket),inserted.meta.changes?201:200);
     }
+    if (post && ['/call','/calls'].includes(path)) {
+      const b=await json(), seat=await tableOf(b.token);
+      if(!seat) return send({error:'Scan the code on your table.'},403);
+      if(path==='/call') {
+        if(!['Waiter','Bill'].includes(b.kind)) fail('Choose waiter or bill');
+        if((await getService()).last_kitchen<=Date.now()-45000) return send({error:'Our staff screen is offline. Please ask a member of staff.'},409);
+        // One row per table and kind, so tapping again never queues duplicates.
+        await run('INSERT INTO calls(seat,kind,placed,done) VALUES(?,?,?,NULL) ON CONFLICT(seat,kind) DO UPDATE SET placed=excluded.placed,done=NULL WHERE calls.done IS NOT NULL',seat,b.kind,Date.now());
+      }
+      return send({calls:await all('SELECT kind,placed,done FROM calls WHERE seat=? AND (done IS NULL OR done>?) ORDER BY placed',seat,Date.now()-300000),now:Date.now()});
+    }
     if (path.startsWith('/media/') && !post) {
       if(!/^\/media\/[a-f0-9-]{36}\.webp$/.test(path)) return send({error:'Image not found'},404);
       const menu=await getMenu(); if(!manager && !menu.live?.includes(path)) return send({error:'Image not found'},404);
@@ -162,13 +186,20 @@ export async function handleAPI(request, env) {
     if(!post && path==='/queue') {
       const now=Date.now(); await run('UPDATE service SET last_kitchen=? WHERE id=1 AND last_kitchen<?',now,now-10000);
       const tickets=await all("SELECT * FROM tickets WHERE state IN ('New','Preparing','Ready') OR updated>? ORDER BY placed,id",now-12*3600000);
-      return send({open:isOpen(await getService()),tickets:tickets.map(cleanTicket),now});
+      // Orders must keep flowing even if the calls table has not been created yet.
+      const calls=await all('SELECT seat,kind,placed FROM calls WHERE done IS NULL ORDER BY placed').catch(()=>[]);
+      return send({open:isOpen(await getService()),tickets:tickets.map(cleanTicket),calls,now});
     }
     if(post && path==='/intake') { const b=await json(); if(typeof b.open!=='boolean') fail('Invalid action'); await run('UPDATE service SET open=? WHERE id=1',Number(b.open)); return send({open:isOpen(await getService())}); }
     if(post && path==='/advance') {
       const b=await json(); if(!Number.isSafeInteger(b.id)||!Object.hasOwn(transitions,b.from)||!transitions[b.from].includes(b.to)) fail('Invalid action');
       const changed=await run('UPDATE tickets SET state=?,updated=? WHERE id=? AND state=?',b.to,Date.now(),b.id,b.from);
       return changed.meta.changes ? send({ok:true}) : send({error:'This ticket has already changed.'},409);
+    }
+    if(post && path==='/attend') {
+      const b=await json(); if(!Number.isInteger(b.seat)||!['Waiter','Bill'].includes(b.kind)||!Number.isSafeInteger(b.placed)) fail('Invalid action');
+      const changed=await run('UPDATE calls SET done=? WHERE seat=? AND kind=? AND placed=? AND done IS NULL',Date.now(),b.seat,b.kind,b.placed);
+      return changed.meta.changes ? send({ok:true}) : send({error:'Someone has already attended this table.'},409);
     }
     if(!manager) return send({error:'Manager access required'},403);
     if(path==='/today') {

@@ -59,29 +59,80 @@ const short = (s) =>
     "Our Indian Bread": "Indian Breads",
     "Selection of Pulao": "Pulao",
   })[s] || s;
+// At a table, a dish with no set price has to be agreed with staff first.
+const askOnly = (d) =>
+  !!seat &&
+  (d.variants.length ? options(d).every((v) => v.price == null) : d.price == null);
+// Dish names in Telugu come from the menu; these cover its headings.
+const teluguHeadings = {
+  Soups: "సూప్స్",
+  "Andhra Special": "ఆంధ్రా స్పెషల్",
+  "Dum - Ka - Kitchen": "దమ్ కా కిచెన్",
+  "Tandoori Appetizer": "తందూరి",
+  "Chinese Appetizers": "చైనీస్ స్టార్టర్స్",
+  "Main Course": "మెయిన్ కోర్స్",
+  "Selection of Pulao": "పులావ్",
+  "Fried Rice & Noodles": "ఫ్రైడ్ రైస్ & నూడుల్స్",
+  "Our Indian Bread": "రోటీలు & నాన్‌లు",
+  "The Accompaniments": "సైడ్ డిషెస్",
+  Milkshakes: "మిల్క్‌షేక్స్",
+  Desserts: "డెజర్ట్స్",
+  Mocktails: "మాక్‌టెయిల్స్",
+  "Ice Creams": "ఐస్‌క్రీమ్స్",
+  Veg: "వెజ్",
+  "Non-Veg": "నాన్-వెజ్",
+  Chicken: "చికెన్",
+  Mutton: "మటన్",
+  Prawns: "రొయ్యలు",
+  Fish: "చేపలు",
+  Crab: "పీతలు",
+  "Single Scoop of Premium Icecream": "ప్రీమియం ఐస్‌క్రీమ్ (సింగిల్ స్కూప్)",
+  "Special Premium Icecream": "స్పెషల్ ప్రీమియం ఐస్‌క్రీమ్",
+};
+let telugu = false;
+try {
+  telugu = localStorage.getItem("jabiliNames") === "te";
+} catch {}
+const heading = (s) => (telugu && teluguHeadings[s]) || short(s);
+const dishName = (d) => (telugu && d.te) || d.name;
+let popular = [];
+const tags = (d) => {
+  const heat = { mild: 1, medium: 2, hot: 3, "extra hot": 3 };
+  const html =
+    (popular.includes(d.id) ? '<span class="tag liked">Popular</span>' : "") +
+    (d.spice
+      ? '<span class="tag spice"><span aria-hidden="true">' +
+        "🌶".repeat(heat[d.spice.toLowerCase()] || 1) +
+        "</span> " +
+        esc(d.spice) +
+        "</span>"
+      : "");
+  return html ? '<span class="tags">' + html + "</span>" : "";
+};
 let refs = {},
   embedded = {},
   compact = false;
 try {
   compact = sessionStorage.getItem("compact") === "yes";
 } catch {}
+// The version changes when the photo files do, because browsers keep them for a day.
+const photo = (d) =>
+  d.image || embedded[d.id] || "/dishes/" + d.id + ".webp?v=2";
 const hasRef = (d) => Object.hasOwn(refs, d.id) && refs[d.id] === d.name;
 const hasPhoto = (d) =>
   !(d.type === "m" && filter === "n") && (d.image || hasRef(d));
 function thumb(d) {
   if (!hasPhoto(d) || (d.type === "m" && filter === "n")) return "";
-  const src = d.image || embedded[d.id] || "/dishes/" + d.id + "-s.webp";
   return (
     '<img class="thumb" loading="lazy" decoding="async" width="90" height="76" src="' +
-    src +
+    photo(d) +
     '" alt="">'
   );
 }
 function picture(d, full = false) {
   if (!hasPhoto(d) || (d.type === "m" && filter === "n")) return "";
-  const url = d.image || embedded[d.id] || "/dishes/" + d.id + ".webp";
   const note = d.image ? "" : "AI illustration";
-  return `<span class="frame"><img loading="${full ? "eager" : "lazy"}" decoding="async" src="${url}" alt="${esc(d.name)}">${note ? "<small>" + note + (full ? " · Serving may vary" : "") + "</small>" : ""}</span>`;
+  return `<span class="frame"><img loading="${full ? "eager" : "lazy"}" decoding="async" src="${photo(d)}" alt="${esc(dishName(d))}">${note ? "<small>" + note + (full ? " · Serving may vary" : "") + "</small>" : ""}</span>`;
 }
 function gallery(matches) {
   const dishes = matches
@@ -94,11 +145,15 @@ function gallery(matches) {
       (a.featured ? -1 : picks.includes(a.id) ? picks.indexOf(a.id) : 99) -
       (b.featured ? -1 : picks.includes(b.id) ? picks.indexOf(b.id) : 99),
   );
+  // Once enough guests have ordered, their favourites lead the shelf.
+  const rank = (d) => (popular.includes(d.id) ? popular.indexOf(d.id) : 99);
+  const favourites = dishes.filter((d) => popular.includes(d.id)).length > 2;
+  if (favourites) dishes.sort((a, b) => rank(a) - rank(b));
   dishes.splice(8);
   const shelf = document.createElement("aside");
   shelf.className = "shelf";
   shelf.setAttribute("aria-label", "Photo menu");
-  shelf.innerHTML = `<div class="shelfTitle"><span>From our kitchen</span><button id="mode" aria-controls="plates"></button><button id="backPlate" aria-label="Previous dish">‹</button><button id="forwardPlate" aria-label="Next dish">›</button></div><div id="plates">${dishes.map((d) => `<button class="plate" data-id="${d.id}">${picture(d)}<span class="caption">${mark(d.type === "m" && filter !== "all" ? filter : d.type)}<span>${esc(d.name)}</span><b>${price(d)}</b></span></button>`).join("")}</div>`;
+  shelf.innerHTML = `<div class="shelfTitle"><span>${favourites ? "Popular at Jabili" : "From our kitchen"}</span><button id="mode" aria-controls="plates"></button><button id="backPlate" aria-label="Previous dish">‹</button><button id="forwardPlate" aria-label="Next dish">›</button></div><div id="plates">${dishes.map((d) => `<button class="plate" data-id="${d.id}">${picture(d)}<span class="caption">${mark(d.type === "m" && filter !== "all" ? filter : d.type)}<span>${esc(dishName(d))}</span><b>${price(d)}</b></span></button>`).join("")}</div>`;
   book.prepend(shelf);
   const plates = $("#plates");
   const visibility = () => {
@@ -135,28 +190,101 @@ function gallery(matches) {
   $("#forwardPlate").onclick = () => shift(1);
 }
 
-function render() {
-  const term = query.value.trim().toLowerCase();
-  const matches = rows.filter(
+// Search: every word must match, in any order. Spelling slips are only
+// considered for longer words that match nothing as typed.
+const fold = (s) =>
+  s
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f\u200b-\u200d]/g, "")
+    .replace(/non[\s-]*veg(etarian)?/g, "nonveg")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
+    .replace(/(\p{L})\1+/gu, "$1")
+    .trim();
+const synonyms = {
+  shrimp: "prawn",
+  shrimps: "prawn",
+  fries: "fry",
+  szechuan: "schezwan",
+  sichuan: "schezwan",
+  parota: "paratha",
+  porota: "paratha",
+};
+// Fewest edits (including swapped letters) turning q into the start of word.
+function slips(q, word) {
+  let before = [],
+    prev = Array.from({ length: word.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= q.length; i++) {
+    const now = [i];
+    for (let j = 1; j <= word.length; j++) {
+      now[j] = Math.min(
+        prev[j] + 1,
+        now[j - 1] + 1,
+        prev[j - 1] + (q[i - 1] === word[j - 1] ? 0 : 1),
+      );
+      if (i > 1 && j > 1 && q[i - 1] === word[j - 2] && q[i - 2] === word[j - 1])
+        now[j] = Math.min(now[j], before[j - 2] + 1);
+    }
+    before = prev;
+    prev = now;
+  }
+  return Math.min(...prev);
+}
+function find(list, term) {
+  const wanted = fold(term).split(" ").filter(Boolean);
+  if (!wanted.length) return { matches: list, close: false };
+  const index = list.map(
     (d) =>
-      (filter === "all" ||
+      new Set(
+        fold(
+          [
+            d.name,
+            d.te,
+            d.category,
+            d.sub,
+            d.description,
+            { v: "veg", n: "non-veg", m: "veg non-veg" }[d.type],
+            ...options(d).map((v) => v.name),
+          ].join(" "),
+        ).split(" "),
+      ),
+  );
+  const vocabulary = [...new Set(index.flatMap((words) => [...words]))];
+  let close = false;
+  const hits = wanted.map((typed) => {
+    const w = synonyms[typed] || typed;
+    const exact = vocabulary.filter(
+      (v) => v.startsWith(w) || (w.length > 3 && v.includes(w)),
+    );
+    if (exact.length || w.length < 5) return exact;
+    const similar = vocabulary.filter(
+      (v) => v[0] === w[0] && slips(w, v) <= (w.length > 6 ? 2 : 1),
+    );
+    if (similar.length) close = true;
+    return similar;
+  });
+  return {
+    matches: list.filter((_, i) =>
+      hits.every((words) => words.some((w) => index[i].has(w))),
+    ),
+    close,
+  };
+}
+
+function render() {
+  const term = query.value.trim();
+  const { matches, close } = find(
+    rows.filter(
+      (d) =>
+        filter === "all" ||
         d.type === filter ||
-        (d.type === "m" && options(d).length)) &&
-      [
-        d.name,
-        d.te,
-        d.category,
-        d.sub,
-        d.description,
-        ...options(d).map((v) => v.name),
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(term),
+        (d.type === "m" && options(d).length),
+    ),
+    term,
   );
   groups = [...new Set(matches.map((d) => d.category))];
   nav.innerHTML = groups
-    .map((g, i) => `<button data-go="${i}">${esc(short(g))}</button>`)
+    .map((g, i) => `<button data-go="${i}">${esc(heading(g))}</button>`)
     .join("");
   active = -1;
   book.innerHTML =
@@ -164,18 +292,18 @@ function render() {
       .map((g, i) => {
         let last = "",
           html = "",
-          words = esc(g).split(" "),
+          words = esc(telugu ? heading(g) : g).split(" "),
           end = words.pop();
         for (const d of matches.filter((d) => d.category === g)) {
           if (last !== d.sub) {
             if (last) html += "</div>";
             last = d.sub;
             if (last)
-              html += '<div class="subgroup"><h3>' + esc(last) + "</h3>";
+              html += '<div class="subgroup"><h3>' + esc(heading(last)) + "</h3>";
           }
           const opts = options(d),
             desc = d.description || opts.map((v) => v.name).join(" · ");
-          html += `<article class="${d.featured ? "feature" : ""}"><button class="dish" data-id="${d.id}">${thumb(d)}${mark(d.type === "m" && filter !== "all" ? filter : d.type)}<span class="details">${d.featured ? "<small>✦ &nbsp; Jabili Special</small>" : ""}${esc(d.name)}${d.te ? '<span lang="te">' + esc(d.te) + "</span>" : ""}${desc ? "<em>" + esc(desc) + "</em>" : ""}</span><span class="cost">${d.available ? price(d) : "Unavailable"}</span></button>${d.available ? '<button class="plus" aria-label="Add ' + esc(d.name) + ' to selection" data-add="' + d.id + '"><span>+</span></button>' : ""}</article>`;
+          html += `<article class="${d.featured ? "feature" : ""}"><button class="dish" data-id="${d.id}">${thumb(d)}${mark(d.type === "m" && filter !== "all" ? filter : d.type)}<span class="details">${d.featured ? "<small>✦ &nbsp; Jabili Special</small>" : ""}${telugu && d.te ? '<span class="teName" lang="te">' + esc(d.te) + '</span><span class="enName">' + esc(d.name) + "</span>" : esc(d.name)}${desc ? "<em>" + esc(desc) + "</em>" : ""}${tags(d)}</span><span class="cost">${d.available ? price(d) : "Unavailable"}</span></button>${d.available && !askOnly(d) ? '<button class="plus" aria-label="Add ' + esc(d.name) + ' to selection" data-add="' + d.id + '"><span>+</span></button>' : ""}</article>`;
         }
         if (last) html += "</div>";
         return `<section><div class="chapter caps">Menu &nbsp; / &nbsp; ${String(i + 1).padStart(2, "0")}</div><h2>${words.join(" ")} <i>${end}</i></h2><div class="columns">${html}</div></section>`;
@@ -186,7 +314,7 @@ function render() {
   if (!term) gallery(matches);
   const overview = document.createElement("div");
   overview.className = "menu-overview";
-  overview.innerHTML = `<div><span class="eyebrow">Find your favourite</span><h2>${term ? "Search results" : "Our menu"}</h2><p>${matches.length} dishes · ${groups.length} categories</p></div><label class="category-jump">Browse a category<select aria-label="Jump to category"><option value="">Choose a category</option>${groups.map((g, i) => `<option value="${i}">${esc(short(g))} (${matches.filter(d => d.category === g).length})</option>`).join("")}</select></label>`;
+  overview.innerHTML = `<div><span class="eyebrow">Find your favourite</span><h2>${term ? (close && matches.length ? "Close matches" : "Search results") : "Our menu"}</h2><p>${matches.length} ${matches.length === 1 ? "dish" : "dishes"} · ${groups.length} ${groups.length === 1 ? "category" : "categories"}</p></div><label class="category-jump">Browse a category<select aria-label="Jump to category"><option value="">Choose a category</option>${groups.map((g, i) => `<option value="${i}">${esc(heading(g))} (${matches.filter(d => d.category === g).length})</option>`).join("")}</select></label>`;
   overview.querySelector("select").onchange = (e) => { if (e.target.value !== "") jump(Number(e.target.value)); };
   book.prepend(overview);
   update();
@@ -250,28 +378,58 @@ dlg.ontouchstart = (e) =>
 dlg.ontouchend = (e) => {
   if (start != null && e.changedTouches[0].clientY - start > 95) dlg.close();
 };
+$(".hero-link").onclick = (e) => {
+  e.preventDefault();
+  scrollTo({
+    top:
+      scrollY + book.getBoundingClientRect().top - $(".sticky").offsetHeight,
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "auto"
+      : "smooth",
+  });
+};
 $("#index").onclick = () =>
   show(
     "Menu index",
     groups
       .map(
         (g, i) =>
-          `<button class="line" data-go="${i}">${esc(g)}<span>↗</span></button>`,
+          `<button class="line" data-go="${i}">${esc(telugu ? heading(g) : g)}<span>↗</span></button>`,
       )
       .join("") || "Clear your search to see categories.",
   );
 function detail(d) {
-  const opts = options(d);
+  const opts = options(d),
+    first = Math.max(
+      opts.findIndex((v) => v.price != null),
+      0,
+    ),
+    priced = opts.some((v) => v.price != null),
+    unlisted = [
+      !d.spice && d.type !== "u" && "spice level",
+      !d.allergens && "allergens",
+    ].filter(Boolean);
   show(
-    d.name,
+    dishName(d),
     `${picture(d, true)}<p>${mark(d.type)} ${types[d.type]} · ${esc(d.category)} ${esc(d.sub)}</p>
-${[d.te, d.description, d.spice, d.allergens && "Allergens — " + d.allergens]
+${tags(d)}
+${[telugu ? d.te && d.name : d.te, d.description, d.allergens && "Allergens: " + d.allergens, unlisted.length && "Please ask our staff about " + unlisted.join(" and ") + "."]
   .filter(Boolean)
   .map((v) => "<p>" + esc(v) + "</p>")
   .join("")}
-${opts.length ? opts.map((v, i) => `<label class="line"><input type="radio" name="choice" value="${i}" ${i === 0 ? "checked" : ""}>${esc(v.name)}<strong>${money(v.price)}</strong></label>`).join("") : "<h3>" + price(d) + "</h3>"}
-${d.available ? '<button class="primary" id="choose">Add to order</button>' : "<p>Temporarily unavailable</p>"}`,
+${opts.length ? opts.map((v, i) => `<label class="line${priced && v.price == null ? " unpriced" : ""}"><input type="radio" name="choice" value="${i}" ${i === first ? "checked" : ""} ${priced && v.price == null ? "disabled" : ""}>${esc(v.name)}<strong>${money(v.price)}</strong></label>`).join("") : "<h3>" + price(d) + "</h3>"}
+${!d.available ? "<p>Temporarily unavailable</p>" : askOnly(d) ? "<p>Please ask our staff for today’s price and to order this dish.</p>" : '<button class="primary" id="choose">Add to order</button>'}`,
   );
+  // Small originals are shown at their own size rather than stretched.
+  const img = $("#panel .frame img");
+  if (img) {
+    const fit = () =>
+      img.parentElement.classList.toggle(
+        "small",
+        img.naturalWidth > 0 && img.naturalWidth < 250,
+      );
+    img.complete ? fit() : (img.onload = fit);
+  }
   if ($("#choose"))
     $("#choose").onclick = () => {
       add(d, opts[$("input[name=choice]:checked")?.value]);
@@ -301,6 +459,8 @@ let seat,
   pending = null;
 const token = new URLSearchParams(location.search).get("t") || "";
 const scope = "jabili-" + token;
+// Guests who scanned a table code get a shorter header on phones.
+if (token) document.documentElement.classList.add("scanned");
 function remember() {
   try {
     sessionStorage.setItem(
@@ -310,6 +470,26 @@ function remember() {
   } catch {}
 }
 let intakeOpen = true;
+const visitText = (data) =>
+  "Table " +
+  seat +
+  (!data.open
+    ? " · Orders paused"
+    : data.preview
+      ? " · Trial service"
+      : " · Dine in");
+const needsStaff = () =>
+  snapshot().some((c) => c.price == null || c.estimated);
+const submitText = () =>
+  intakeOpen
+    ? "Place order · Table " + seat
+    : "Orders paused · Please ask staff";
+function syncSubmit() {
+  const b = $("#submitOrder");
+  if (!b) return;
+  b.disabled = needsStaff() || !intakeOpen;
+  b.textContent = submitText();
+}
 function restore(data) {
   intakeOpen = data.open !== false;
   seat = data.seat || 0;
@@ -325,10 +505,10 @@ function restore(data) {
     $("#welcome").textContent = "Table " + seat;
     $("#list").innerHTML = 'Order <b id="count">0</b>';
     $("#visit").hidden = false;
-    $("#visit").textContent =
-      "Table " + seat + " · " + (data.preview ? "Trial service" : "Dine in");
-    if (!data.open) $("#visit").textContent += " · Orders paused";
+    $("#visit").textContent = visitText(data);
     statusBar();
+    $("#callStaff").hidden = false;
+    askStaff("/calls").catch(() => {});
     poll();
     setInterval(poll, 2500);
   } else if (data.preview) {
@@ -349,6 +529,7 @@ function snapshot() {
     return {
       ...c,
       name: d.name,
+      te: d.te,
       price,
       sub: d.sub,
       category: d.category,
@@ -362,7 +543,7 @@ const sum = (items) =>
   items.reduce((s, c) => s + Math.round(c.price * 100) * c.qty, 0) / 100;
 function lineName(c) {
   return (
-    esc(c.name) +
+    esc(dishName(c)) +
     (c.option ? " · " + esc(c.option) : "") +
     (c.sub && ["Milkshakes", "Ice Creams"].includes(c.category)
       ? " · " + esc(c.sub)
@@ -444,7 +625,7 @@ function selection() {
  ${
    seat
      ? `<label class="memo">Note for the kitchen (optional)<textarea id="note" maxlength="180" rows="2" placeholder="Any requests?">${esc(notes)}</textarea></label><small>Pay at the restaurant. Tell staff directly about any allergies.</small>
- <button class="primary" id="submitOrder" ${blocked.length || !intakeOpen ? "disabled" : ""}>${intakeOpen ? "Place order · Table " + seat : "Orders paused · Please ask staff"}</button>`
+ <button class="primary" id="submitOrder" ${blocked.length || !intakeOpen ? "disabled" : ""}>${submitText()}</button>`
      : "<p>Scan your table code to order, or show this list to staff.</p>"
  }
  <button id="clear">Clear selection</button>`
@@ -522,7 +703,8 @@ function statusBar() {
   b.hidden = !historyList.length;
   if (b.hidden) return;
   const t = historyList.find(activeTicket) || historyList[0];
-  b.textContent = "Order #" + t.id + " · " + labelFor[t.state] + "  ↗";
+  b.textContent =
+    "#" + t.id + " · " + ({ New: "Sent", Ready: "Ready" }[t.state] || labelFor[t.state]) + "  ↗";
 }
 function showOrders() {
   show(
@@ -541,11 +723,82 @@ function drawHistory() {
     )
     .join("");
 }
+// Waiter and bill requests
+let calls = [],
+  callProblem = "",
+  staffClock = 0;
+const isWaiting = (kind) => calls.some((c) => c.kind === kind && !c.done);
+const justAnswered = () =>
+  calls.some((c) => c.done > Date.now() + staffClock - 90000);
+async function askStaff(path, kind) {
+  const result = await post(path, { token, kind });
+  staffClock = result.now - Date.now();
+  calls = result.calls;
+  drawCalls();
+}
+function drawCalls() {
+  const text = isWaiting("Bill")
+    ? "Bill requested"
+    : isWaiting("Waiter")
+      ? "Waiter called"
+      : justAnswered()
+        ? "Staff on the way"
+        : "Call staff";
+  if ($("#callStaff").textContent !== text) $("#callStaff").textContent = text;
+  if (!$("#callSheet")) return;
+  for (const b of $$("#callSheet [data-call]")) {
+    const kind = b.dataset.call,
+      waiting = isWaiting(kind);
+    b.disabled = waiting;
+    b.textContent =
+      kind === "Bill"
+        ? waiting
+          ? "Bill requested"
+          : "Request the bill"
+        : waiting
+          ? "Waiter called"
+          : "Call a waiter";
+  }
+  $("#callNote").textContent = callProblem
+    ? callProblem
+    : isWaiting("Bill") || isWaiting("Waiter")
+      ? "Our staff can see your request. Please stay at your table."
+      : justAnswered()
+        ? "A member of staff is on the way."
+        : "";
+}
+function serviceSheet() {
+  callProblem = "";
+  const mine = historyList.filter((t) => t.state !== "Declined");
+  show(
+    "How can we help?",
+    `<div id="callSheet"><button class="primary" data-call="Waiter"></button><button class="primary second" data-call="Bill"></button>
+ <p id="callNote" role="status"></p>${mine.length ? "<p>Ordered from this phone: " + mine.length + (mine.length === 1 ? " order" : " orders") + " · " + money(sum(mine.map((t) => ({ price: t.total, qty: 1 })))) + "<br><small>Your final bill comes from our staff and may include other orders from your table.</small></p>" : ""}</div>`,
+  );
+  drawCalls();
+  for (const b of $$("#callSheet [data-call]"))
+    b.onclick = async () => {
+      b.disabled = true;
+      callProblem = "";
+      try {
+        await askStaff("/call", b.dataset.call);
+      } catch (e) {
+        callProblem = e.code
+          ? e.message
+          : "We could not reach our staff screen. Please ask in person.";
+        drawCalls();
+      }
+    };
+}
+$("#callStaff").onclick = serviceSheet;
+
 let checking = false;
 async function poll() {
   if (checking || document.hidden) return;
   checking = true;
   try {
+    if (calls.some((c) => !c.done) || justAnswered()) await askStaff("/calls");
+    else drawCalls();
     await Promise.all(
       historyList.filter(activeTicket).map(async (t) => {
         const fresh = await post("/track", { token, receipt: t.receipt });
@@ -563,6 +816,27 @@ async function poll() {
     checking = false;
   }
 }
+$("#lang").onclick = () => {
+  telugu = !telugu;
+  try {
+    localStorage.setItem("jabiliNames", telugu ? "te" : "en");
+  } catch {}
+  const at = active,
+    inMenu = scrollY > book.offsetTop - $(".sticky").offsetHeight;
+  showLanguage();
+  render();
+  if (inMenu) jump(at);
+};
+function showLanguage() {
+  const b = $("#lang");
+  b.textContent = telugu ? "English" : "తెలుగు";
+  b.lang = telugu ? "en" : "te";
+  b.setAttribute(
+    "aria-label",
+    telugu ? "Show dish names in English" : "Show dish names in Telugu",
+  );
+}
+showLanguage();
 $("#tracker").onclick = showOrders;
 $("#list").onclick = $("#dock").onclick = selection;
 
@@ -629,6 +903,14 @@ fetch("/menu" + location.search)
           const fresh = await (await fetch("/menu" + location.search)).json();
           if (!fresh.rows || pending || sending || (dlg.open && $("#tickets")))
             return;
+          intakeOpen = fresh.open !== false;
+          data.version = fresh.version;
+          if (seat) $("#visit").textContent = visitText(fresh);
+          if (JSON.stringify(fresh.rows) === JSON.stringify(rows)) {
+            // Only ordering was paused or resumed: leave the guest where they are.
+            syncSubmit();
+            return;
+          }
           const lost = cart.filter(
             (c) =>
               !fresh.rows.some(
@@ -646,17 +928,7 @@ fetch("/menu" + location.search)
           cart = cart.filter((c) => !lost.includes(c));
           rows = fresh.rows;
           refs = fresh.references;
-          data.version = fresh.version;
-          intakeOpen = fresh.open !== false;
-          if (seat)
-            $("#visit").textContent =
-              "Table " +
-              seat +
-              (fresh.open
-                ? fresh.preview
-                  ? " · Trial service"
-                  : " · Dine in"
-                : " · Orders paused");
+          popular = fresh.popular || [];
           const review = dlg.open;
           if (review) dlg.close();
           render();
@@ -690,6 +962,7 @@ fetch("/menu" + location.search)
     rows = data.rows;
     restore(data);
     refs = data.references || {};
+    popular = data.popular || [];
     embedded = data.embedded || {};
     cart = cart.filter(
       (c) =>

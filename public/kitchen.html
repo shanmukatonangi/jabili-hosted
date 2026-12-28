@@ -39,15 +39,16 @@
         <div>
           <div class="kicker">Kitchen & service &nbsp; / &nbsp; Srikakulam</div>
           <h1>Service board</h1>
-          <div class="board-subtitle">One ticket. One table. Every step in sync.</div>
         </div>
         <div id="filters"></div>
       </div>
-      <div class="service-workflow" aria-label="Order workflow"><div><b>New</b><span>Confirm the table & start cooking</span></div><div><b>Preparing</b><span>Finish cooking, then mark ready</span></div><div><b>Ready</b><span>Hand over to service staff</span></div><div><b>Served</b><span>Confirm delivery to the table</span></div></div>
-      <div class="service-summary" aria-label="Service totals"><div><span>Awaiting kitchen</span><b id="newTotal">0</b></div><div><span>Cooking now</span><b id="preparingTotal">0</b></div><div><span>Ready to serve</span><b id="readyTotal">0</b></div><div><span>Active tables</span><b id="tableTotal">0</b></div></div>
+      <button id="soundPrompt" hidden>Order sound is off · Tap to turn it on</button>
+      <div id="calls" aria-label="Table requests" aria-live="polite"></div>
       <div id="seats" aria-label="Filter by table"></div>
       <div id="announce" aria-live="polite"></div>
       <div id="board"></div>
+      <div class="service-summary" aria-label="Service totals"><div><span>Awaiting kitchen</span><b id="newTotal">0</b></div><div><span>Cooking now</span><b id="preparingTotal">0</b></div><div><span>Ready to serve</span><b id="readyTotal">0</b></div><div><span>Active tables</span><b id="tableTotal">0</b></div></div>
+      <div class="service-workflow" aria-label="Order workflow"><div><b>New</b><span>Confirm the table & start cooking</span></div><div><b>Preparing</b><span>Finish cooking, then mark ready</span></div><div><b>Ready</b><span>Hand over to service staff</span></div><div><b>Served</b><span>Confirm delivery to the table</span></div></div>
     </main>
   </body>
 </html>

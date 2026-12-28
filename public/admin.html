@@ -279,6 +279,17 @@
             </div>
           </div>
         </details>
+        <details id="labels">
+          <summary>Telugu names, spice & allergens</summary>
+          <p>
+            Fill in one category at a time, then save the draft. Leave allergens
+            blank unless the kitchen has confirmed them; guests are told to ask
+            staff. Write “None” only when confirmed.
+          </p>
+          <label>Category<select id="labelCategory"></select></label>
+          <p id="labelProgress" role="status"></p>
+          <div id="labelList" class="labels-list"></div>
+        </details>
         <div class="row">
           <select id="category" aria-label="Category"></select
           ><button id="up">↑ Earlier</button><button id="down">↓ Later</button
@@ -336,7 +347,7 @@
         </label>
         <label>Description<textarea id="description"></textarea></label>
         <div class="row">
-          <label>Spice level<input id="spice" /></label
+          <label>Spice level<select id="spice"><option value="">Not listed</option><option>Mild</option><option>Medium</option><option>Hot</option><option>Extra hot</option></select></label
           ><label>Verified allergens<input id="allergens" /></label>
         </div>
         <label>Photo<input id="photo" type="file" accept="image/*" /></label
